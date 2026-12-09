@@ -29,6 +29,38 @@ inline bool ip4_is_multicast(uint32_t addr_nbo) {
 	return (ntohl(addr_nbo) & 0xF0000000U) == 0xE0000000U;
 }
 
+inline bool ip4_is_cloud_local_service(uint32_t addr_nbo) {
+	/* Instance metadata and local resolvers that live outside 169.254.0.0/16:
+	 * Alibaba Cloud ECS metadata on 100.100.100.200 and the Tailscale LocalAPI
+	 * and MagicDNS resolver on 100.100.100.100, both inside the RFC 6598 shared
+	 * address space. The rest of that space stays reachable since it also carries
+	 * the Alibaba VPC resolver and tailnet hosts. */
+	uint32_t a = ntohl(addr_nbo);
+	return a == 0x646464C8U || a == 0x64646464U;
+}
+
+inline bool ip4_is_protocol_assignments(uint32_t addr_nbo) {
+	/* IETF protocol assignments (192.0.0.0/24); e.g. Oracle Cloud instance metadata
+	 * on 192.0.0.192. */
+	return (ntohl(addr_nbo) & 0xFFFFFF00U) == 0xC0000000U;
+}
+
+inline bool ip4_is_this_network(uint32_t addr_nbo) {
+	/* "This network" (0.0.0.0/8): 0.0.0.0 reaches loopback on Linux and the rest is
+	 * never a valid off-host destination. */
+	return (ntohl(addr_nbo) & 0xFF000000U) == 0x00000000U;
+}
+
+/*! Destination addresses a guest must never reach through the parent's sockets:
+ *  loopback, link-local, multicast, unspecified, broadcast, cloud-local services
+ *  outside link-local, IETF protocol assignments and "this network". */
+inline bool ip4_dest_is_host_local(uint32_t addr_nbo) {
+	return IN_LOOPBACK(ntohl(addr_nbo)) || ip4_is_link_local(addr_nbo) ||
+	       ip4_is_multicast(addr_nbo) || addr_nbo == htonl(INADDR_ANY) ||
+	       addr_nbo == htonl(INADDR_BROADCAST) || ip4_is_cloud_local_service(addr_nbo) ||
+	       ip4_is_protocol_assignments(addr_nbo) || ip4_is_this_network(addr_nbo);
+}
+
 inline uint32_t ip4_from_bytes(const uint8_t addr[IPV4_ADDR_LEN]) {
 	uint32_t out;
 	memcpy(&out, addr, sizeof(out));
